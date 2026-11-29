@@ -1,7 +1,7 @@
 ﻿data/
 .uitest*/
 __*.html
-tmp*/
+tmp*/\n.tmp*/
 *.apk
 node_modules/
 .chrome*/

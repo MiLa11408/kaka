@@ -47,6 +47,17 @@ header{display:flex;justify-content:space-between;align-items:center;z-index:4}
   transform:translate(-50%,-100%);cursor:pointer;
   filter:drop-shadow(0 10px 8px rgba(40,60,30,.28));will-change:left;pointer-events:auto}
 #pig.hop{animation:hop .55s cubic-bezier(.3,.8,.3,1)}
+#pig.roll{animation:pigroll .9s ease-in-out}
+@keyframes pigroll{
+  0%{transform:translate(-50%,-100%) rotate(0)}
+  30%{transform:translate(-50%,-100%) rotate(-16deg) translateY(-8px)}
+  65%{transform:translate(-50%,-100%) rotate(14deg) translateY(-4px)}
+  100%{transform:translate(-50%,-100%) rotate(0)}}
+#pig.wiggle{animation:pigwiggle .7s ease-in-out}
+@keyframes pigwiggle{
+  0%,100%{transform:translate(-50%,-100%) rotate(0)}
+  25%{transform:translate(-50%,-100%) rotate(7deg)}
+  75%{transform:translate(-50%,-100%) rotate(-7deg)}}
 @keyframes hop{
   0%{transform:translate(-50%,-100%) scale(1)}
   28%{transform:translate(-50%,-100%) translateY(-26px) scaleX(1.04) scaleY(1.06)}
@@ -146,6 +157,13 @@ header{display:flex;justify-content:space-between;align-items:center;z-index:4}
 .card.rare .face.front{border-color:var(--blue)} .card.rare .c-tag{color:#2f7fd6}
 .card.legend .face.front{border-color:var(--yellow);box-shadow:0 0 40px rgba(255,207,77,.75)} .card.legend .c-tag{color:#c79000}
 .draw-hint{margin-top:20px;font-size:13px;color:#fff}
+.draw-odds{margin-top:10px;font-size:11px;letter-spacing:.08em;color:rgba(255,255,255,.7)}
+
+/* 串门 */
+#visit-bar{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);
+  z-index:6;display:flex;align-items:center;gap:10px;background:rgba(255,253,248,.94);border-radius:20px;
+  padding:6px 8px 6px 14px;font-size:12px;font-weight:700;box-shadow:var(--shadow);white-space:nowrap}
+#visit-bar button{background:var(--pink);color:#fff;border-radius:14px;padding:6px 10px;font-size:12px;font-weight:700}
 
 /* 专注 */
 .focus-box{text-align:center}

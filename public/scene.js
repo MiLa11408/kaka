@@ -255,8 +255,9 @@ const Scene = (() => {
     const g = p.growth;
     const h = (8 + 44 * g) * s;
     const sway = Math.sin(t * 1.1 + p.x * 9) * 0.05 * g;
-    const leaf = rgb([79, 157, 74], Math.max(0.55, P.light));
-    const leaf2 = rgb([104, 182, 92], Math.max(0.55, P.light));
+    const dead = !!p.dead;
+    const leaf = dead ? rgb([150, 128, 92], Math.max(0.55, P.light)) : rgb([79, 157, 74], Math.max(0.55, P.light));
+    const leaf2 = dead ? rgb([176, 152, 108], Math.max(0.55, P.light)) : rgb([104, 182, 92], Math.max(0.55, P.light));
 
     const ring = () => {};   // 生长进度改为点开植物查看，画面上不再套圈
 
@@ -285,7 +286,7 @@ const Scene = (() => {
       ctx.beginPath(); ctx.ellipse(7 * s * ls, ly - 4 * s, 8 * s * ls, 4 * s * ls, 0.5, 0, 6.2832); ctx.fill();
     }
 
-    const f = Math.max(0, (g - 0.55) / 0.45);                      // 花从头到尾冒出来
+    const f = dead ? 0 : Math.max(0, (g - 0.55) / 0.45);           // 花从头到尾冒出来
     const top = -h;
 
     if (p.species === 'carrot') {

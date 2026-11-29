@@ -56,17 +56,18 @@ class BallPit {
       const b = this.balls.find((x) => x.id === it.id);
       if (!b) {
         const r0 = BallPit.radius(1);
+        const cid = it.cardId != null ? it.cardId : it.id;
         this.balls.push({
-          id: it.id, cardId: it.id, level: 1, r0, r: r0,
+          id: it.id, cardId: cid, level: 1, r0, r: r0,
           x: 20 + Math.random() * Math.max(40, this.W - 40),
           y: -r0 - Math.random() * 700 - i * 6,
           vx: (Math.random() - 0.5) * 100, vy: 0, born: performance.now(),
           ...it,
         });
-        if (!this.imgs.has(it.id)) {
+        if (!this.imgs.has(cid)) {
           const img = new Image();
-          img.src = this.urlOf(it.id);
-          this.imgs.set(it.id, img);
+          img.src = this.urlOf(cid);
+          this.imgs.set(cid, img);
         }
       } else {
         b.title = it.title; b.rarity = it.rarity;
@@ -159,6 +160,7 @@ class BallPit {
         const b = this.balls[j];
         if (!b || dead.has(b)) continue;
         if (b.level !== a.level) continue;
+        if (b.cardId !== a.cardId) continue;     // 只有同一张卡的球才融合
         if (b.noMergeUntil > now) continue;
         const dx = b.x - a.x, dy = b.y - a.y;
         const touch = a.r + b.r;                 // 真正贴上就融合

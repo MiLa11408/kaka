@@ -207,12 +207,48 @@ function cardDetail(u) {
   return out;
 }
 
+function plantStage(g) {
+  if (g < 0.25) return '幼苗';
+  if (g < 0.55) return '生长';
+  if (g < 0.8) return '开花';
+  if (g < 1) return '成熟';
+  return '凋谢';
+}
+
+/* 植物按小时结算：晴天/多云失水，雨天补水；水太多会淹死，太少会旱死。
+   一天浇一次能维持；两天一次能活；三天一次不死；四天不浇就没了。 */
+function tickPlants(u, weather) {
+  const now = Date.now();
+  for (const p of u.plants || []) {
+    if (p.water == null) p.water = 100;
+    if (p.water <= 1 && p.water > 0) p.water *= 100;      // 兼容旧数据（0-1）
+    if (p.growth == null) p.growth = clamp((now - p.plantedAt) / GROW_MS, 0, 1);
+    const last = p.lastTick || now;
+    const hrs = (now - last) / 3600000;
+    p.lastTick = now;
+    if (p.dead || hrs <= 0) continue;
+
+    if (weather === 'rain') p.water = Math.min(100, p.water + 1.0 * hrs);
+    else {
+      const rate = (weather === 'clear' || weather === 'sunny') ? 1.2 : 1.0;
+      p.water = Math.max(0, p.water - rate * hrs);
+    }
+    if (p.water > 150) p.dead = true;                     // 浇太多淹死
+    if (p.water < 25) p.dead = true;                      // 太干
+    if (!p.dead) {
+      if (p.water >= 50) {
+        const f = p.water < 75 ? 0.35 : 1;                // 低于 75% 减速，低于 50% 停
+        p.growth = Math.min(1.05, p.growth + hrs * (1 / 8) * f);
+      }
+      if (p.growth >= 1 && !p.maturedAt) p.maturedAt = now;
+      if (p.maturedAt && now - p.maturedAt > 3 * 3600000) p.dead = true;  // 成熟后 3 小时凋谢
+    }
+  }
+}
+
 function plantView(p) {
-  const base = clamp((Date.now() - p.plantedAt) / GROW_MS, 0, 1);
-  const water = p.water == null ? 0.4 : p.water;
-  const fert = p.fert || 0;
-  const growth = clamp(base * (0.82 + water * 0.12 + fert * 0.06), 0, 1);
-  return { ...p, water, fert, growth, name: SPECIES[p.species].name };
+  const g = p.growth == null ? 0 : p.growth;
+  return { ...p, water: p.water == null ? 100 : p.water, growth: g, stage: plantStage(g), dead: !!p.dead, name: SPECIES[p.species].name };
 }
 
 function presenceOf(uid) {
@@ -499,11 +535,17 @@ const server = http.createServer(async (req, res) => {
     const me = token ? users.get(token) : null;
     if (p.startsWith('/api/') && !me) return json(res, 401, { error: 'not-logged-in', message: '先登录' });
 
-    if (p === '/api/me') return json(res, 200, meView(me));
+    if (p === '/api/me') {
+      tickPlants(me, url.searchParams.get('w') || 'clear');
+      await saveUser(me);
+      return json(res, 200, meView(me));
+    }
 
     if (p === '/api/state') {
       const st = stationOf(me);
       if (!st) return json(res, 404, { error: 'no-station' });
+      tickPlants(me, url.searchParams.get('w') || 'clear');
+      await saveUser(me);
       return json(res, 200, { ...stationView(st.code, me.uid), me: meView(me) });
     }
 
@@ -692,7 +734,7 @@ const server = http.createServer(async (req, res) => {
       if (idx < 0) return json(res, 404, { error: 'no-seed', message: '没有这颗种子' });
       if (me.plants.length >= MAX_PLANTS) return json(res, 409, { error: 'full', message: `地里最多 ${MAX_PLANTS} 株` });
       const seed = me.seeds.splice(idx, 1)[0];
-      const pl = { id: 'p_' + crypto.randomBytes(4).toString('hex'), species: seed.species, x: clamp(parseFloat(body.x) || Math.random(), 0.03, 0.97), depth: Math.random(), plantedAt: Date.now(), water: 0.4, fert: 0, lastWater: 0, lastFert: 0 };
+      const pl = { id: 'p_' + crypto.randomBytes(4).toString('hex'), species: seed.species, x: clamp(parseFloat(body.x) || Math.random(), 0.03, 0.97), depth: Math.random(), plantedAt: Date.now(), water: 100, growth: 0, lastTick: Date.now(), matureAt: 0, dead: false };
       me.plants.push(pl);
       await saveUser(me);
       return json(res, 200, { ok: true, plant: plantView(pl), me: meView(me) });
@@ -709,12 +751,17 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const pl = (me.plants || []).find((x) => x.id === body.id);
       if (!pl) return json(res, 404, { error: 'no-plant' });
+      tickPlants(me, body.weather || 'clear');
+      if (pl.dead) return json(res, 400, { error: 'dead', message: '这株已经枯了' });
       const now = Date.now();
       const CD = 10 * 60 * 1000;
       if (pl.lastWater && now - pl.lastWater < CD) {
         return json(res, 429, { error: 'cooling', message: `再等 ${Math.ceil((CD - (now - pl.lastWater)) / 60000)} 分钟才能再浇水` });
       }
-      pl.water = 1; pl.lastWater = now;
+      // 正常浇水补到 100%；已经浇过（>=90%）还继续浇就会叠加，超过 150% 淹死
+      pl.water = pl.water >= 90 ? Math.min(200, pl.water + 40) : 100;
+      if (pl.water > 150) pl.dead = true;                 // 浇太多淹死
+      pl.lastWater = now;
       await saveUser(me);
       return json(res, 200, { ok: true, plant: plantView(pl), me: meView(me) });
     }
@@ -722,12 +769,15 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const pl = (me.plants || []).find((x) => x.id === body.id);
       if (!pl) return json(res, 404, { error: 'no-plant' });
+      tickPlants(me, body.weather || 'clear');
+      if (pl.dead) return json(res, 400, { error: 'dead', message: '这株已经枯了' });
       const now = Date.now();
       const CD = 60 * 60 * 1000;
       if (pl.lastFert && now - pl.lastFert < CD) {
         return json(res, 429, { error: 'cooling', message: `再等 ${Math.ceil((CD - (now - pl.lastFert)) / 60000)} 分钟才能再施肥` });
       }
-      pl.fert = 1; pl.lastFert = now;
+      pl.growth = Math.min(1, (pl.growth || 0) + 0.08);
+      pl.lastFert = now;
       await saveUser(me);
       return json(res, 200, { ok: true, plant: plantView(pl), me: meView(me) });
     }
@@ -756,6 +806,23 @@ const server = http.createServer(async (req, res) => {
         updatedAt: Date.now(), name: me.name,
       });
       return json(res, 200, { ok: true });
+    }
+
+    /* ---- 串门：看朋友的猪圈 ---- */
+    if (p === '/api/friend') {
+      const tu = users.get(url.searchParams.get('uid') || '');
+      if (!tu || tu.station !== me.station) return json(res, 404, { error: 'no-user' });
+      const today = dayKey();
+      const tf = (tu.focusLog || []).filter((r) => r.status === 'completed' && dayKey(r.end) === today);
+      return json(res, 200, {
+        uid: tu.uid, name: tu.name, avatar: tu.avatar || 0,
+        streak: streakOf(tu), cameToday: tu.lastDrawDate === today,
+        cards: Object.keys(tu.cards || {}).length,
+        todayFocus: { count: tf.length, minutes: tf.reduce((a, r) => a + r.minutes, 0) },
+        presence: presenceOf(tu.uid),
+        todosDone: (tu.todos || []).filter((t) => t.done).length,
+        plants: (tu.plants || []).map(plantView),
+      });
     }
 
     if (p === '/api/pat' && req.method === 'POST') {

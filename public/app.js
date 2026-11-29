@@ -19,6 +19,7 @@ let CODE = localStorage.getItem('pig.code') || '';
 let ME = null, S = null;
 let es = null, pit = null;
 let planting = null;
+let visiting = null;          // 正在串门的对象
 let focusOpen = true;
 let soundOn = localStorage.getItem('pig.sound') !== '0';
 let forcedWeather = '';        // ?w=rain 调试/预览用
@@ -71,7 +72,7 @@ function adopt(me) { if (me) ME = me; }
 
 async function refresh() {
   if (!UID) return;
-  const r = await call('/api/state', null, 'GET');
+  const r = await call('/api/state?w=' + encodeURIComponent(Scene.weather()), null, 'GET');
   if (r.status !== 200) { if (r.status === 401 || r.status === 404) logout(); return; }
   S = r.body; ME = S.me;
   render();
@@ -182,9 +183,9 @@ function render() {
     return `<button class="${cls}" data-uid="${m.uid}" data-name="${esc(m.name)}"><img src="${avatarOf(m)}" alt="">${esc(m.name)}${right}</button>`;
   }).join('');
 
-  // 植物：自己的 + 站里别人的
+  // 植物：自己的 + 站里别人的（串门时不要覆盖）
   const others = (S.gardens || []).filter((g) => g.uid !== ME.uid).flatMap((g) => g.plants);
-  Scene.setPlants(ME.plants || [], others);
+  if (!visiting) Scene.setPlants(ME.plants || [], others);
 
   // 种子
   const seeds = (ME.seeds || []).length;
@@ -455,38 +456,52 @@ function pigTick(dt) {
   const gy = Scene.groundY();
   const range = Math.min(focusingNow ? 92 : 150, (innerHeight - gy) * 0.5);
   const y0 = gy + 70, now = performance.now();
-  const half = 66;                                   // 猪身一半宽，别走出猪圈
+  const half = 78;                                   // 猪身一半宽 + 边距，别走出猪圈
   const hour = Scene.hour();
   const sleeping = hour >= 23 || hour < 6;
   $('zzz').classList.toggle('hidden', !sleeping || pigS.walking);
 
   if (!pigS.y) { pigS.y = y0 + range * 0.35; pigS.x = WW / 2; }
+  if (!pigS.speed) pigS.speed = 44;
   $('zzz').style.left = (pigS.x - Scene.camX() + 26) + 'px';
   $('zzz').style.top = (pigS.y - 108) + 'px';
 
   if (pigS.walking) {
     const dx = pigS.tx - pigS.x, dy = pigS.ty - pigS.y;
     const dist = Math.hypot(dx, dy);
-    const sp = 44 * (sleeping ? 0.45 : 1) * (focusingNow ? 0.6 : 1);
+    const sp = pigS.speed * (sleeping ? 0.45 : 1) * (focusingNow ? 0.6 : 1);
     if (dist < 3) {
       pigS.walking = false; setPigMode('idle');
-      pigS.until = now + (focusingNow ? 6000 : 1800) + Math.random() * (sleeping ? 10000 : 4200);
+      pigS.speed = 26 + Math.random() * 56;          // 每次停下换一个速度，走起来时快时慢
+      pigS.until = now + (focusingNow ? 6000 : 1600) + Math.random() * (sleeping ? 9000 : 3800);
     } else {
-      pigS.x = clamp(pigS.x + (dx / dist) * sp * dt, half, WW - half);
+      pigS.x = pigS.x + (dx / dist) * sp * dt;
       pigS.y += (dy / dist) * sp * dt;
       if (Math.abs(dx) > 1) pigS.dir = dx < 0 ? 1 : -1;    // 素材本身朝左
+      // 碰到左右边缘就掉头，重新选一个朝里的目标
+      if (pigS.x <= half + 1 || pigS.x >= WW - half - 1) {
+        pigS.x = clamp(pigS.x, half + 1, WW - half - 1);
+        pigS.dir = pigS.x <= half + 1 ? -1 : 1;
+        pigS.tx = half + 80 + Math.random() * Math.max(20, WW - half * 2 - 160);
+      }
     }
   } else if (now > pigS.until) {
-    // 随机动作：走一走 / 原地蹦一下 / 转个身看看
+    // 随机动作：走一走 / 原地蹦 / 打滚 / 甩头 / 转个身
     const r = Math.random();
-    if (r < 0.14) {
+    if (r < 0.10) {
       hopPig();
       pigS.until = now + 800 + Math.random() * 900;
+    } else if (r < 0.20) {
+      pigAnim('roll', 900);
+      pigS.until = now + 1000 + Math.random() * 700;
     } else if (r < 0.30) {
+      pigAnim('wiggle', 700);
+      pigS.until = now + 800 + Math.random() * 700;
+    } else if (r < 0.44) {
       pigS.dir = Math.random() < 0.5 ? 1 : -1;
       pigS.until = now + 1400 + Math.random() * 2000;
     } else {
-      pigS.tx = half + Math.random() * Math.max(20, WW - half * 2);
+      pigS.tx = half + 80 + Math.random() * Math.max(20, WW - half * 2 - 160);
       pigS.ty = y0 + Math.random() * range;
       pigS.walking = true; setPigMode('walk');
     }
@@ -513,6 +528,13 @@ function hopPig() {
   void pig.offsetWidth;
   pig.classList.add('hop');
   setTimeout(() => pig.classList.remove('hop'), 620);
+}
+
+function pigAnim(cls, ms) {
+  pig.classList.remove('roll', 'wiggle');
+  void pig.offsetWidth;
+  pig.classList.add(cls);
+  setTimeout(() => pig.classList.remove(cls), ms);
 }
 
 const LINES = ['哼哼。', '今天也要加油。', '地里又长草了。', '你来了。', '抽到新的了吗？', '我想吃胡萝卜。', '别摸了，该专注了。', '朋友那边还好吗？'];
@@ -569,7 +591,13 @@ function openBook() {
     pit = new BallPit($('pit'), imgOf);
     pit.onTap = (b) => openViewer(b.cardId || b.id, b.level);
   }
-  const items = Object.entries(ME.cards || {}).map(([id, c]) => ({ id: Number(id), count: c.count, rarity: c.rarity, title: c.title, ex: c.ex }));
+  const items = [];
+  for (const [id, c] of Object.entries(ME.cards || {})) {
+    const n = Math.max(1, c.count || 1);          // 抽到几次就掉几个球
+    for (let k = 0; k < n; k++) {
+      items.push({ id: `${id}#${k}`, cardId: Number(id), count: c.count, rarity: c.rarity, title: c.title, ex: c.ex });
+    }
+  }
   $('pit-n').textContent = items.length;
   $('pit-ov').classList.remove('hidden');
   pit.resize();
@@ -600,7 +628,7 @@ function openSeeds() {
   const bd = openSheet('种点什么', `<p class="note">相同的种子会合并成一栏。选一种，然后点一下地选位置。种下后 2 小时长满，点植物可以浇水施肥。</p>
     <div class="list">${rows.map((r) => `<div class="item"><span style="font-size:22px">${emojiOf(r.species)}</span><b>${r.name}</b><small>×${r.ids.length}</small><button class="mini pink" data-seed="${r.ids[0]}">种下</button></div>`).join('')}</div>
     <div class="sec">地里（${(ME.plants || []).length} / 16）</div>
-    ${(ME.plants || []).length ? `<div class="list">${ME.plants.map((p) => `<div class="item" data-plant="${p.id}"><span style="font-size:20px">${emojiOf(p.species)}</span><b>${p.name}</b><small>${Math.round(p.growth * 100)}%</small><button class="del" data-pull="${p.id}" title="拔掉">✕</button></div>`).join('')}</div>` : '<p class="note">还空着。</p>'}`);
+    ${(ME.plants || []).length ? `<div class="list">${ME.plants.map((p) => `<div class="item" data-plant="${p.id}"><span style="font-size:20px">${emojiOf(p.species)}</span><b>${p.name}</b><small>${p.stage || ''} · ${Math.round((p.growth || 0) * 100)}%${p.dead ? ' · 枯' : ''}</small><button class="del" data-pull="${p.id}" title="拔掉">✕</button></div>`).join('')}</div>` : '<p class="note">还空着。</p>'}`);
   bd.querySelectorAll('[data-seed]').forEach((b) => b.addEventListener('click', () => {
     planting = b.dataset.seed;
     closeSheet();
@@ -617,25 +645,27 @@ function openSeeds() {
   }));
 }
 
-/* 植物详情：成长进度、水分、施肥 */
+/* 植物详情：成长阶段、水分、浇水施肥 */
 function openPlant(p) {
-  const pct = Math.round(p.growth * 100);
-  const wet = Math.round((p.water == null ? 0.4 : p.water) * 100);
-  const bd = openSheet(p.name, `
+  const pct = Math.round((p.growth || 0) * 100);
+  const wet = Math.round(p.water == null ? 100 : p.water);
+  const wetCol = wet > 100 ? '#e5675c' : wet < 50 ? '#e5a15c' : '#5aaef5';
+  const bd = openSheet(`${p.name}${p.dead ? ' · 枯萎' : ''}`, `
     <div class="tiles">
-      <div class="tile"><b>${pct}%</b><span>成长</span></div>
-      <div class="tile"><b>${wet}%</b><span>水分</span></div>
+      <div class="tile"><b>${p.stage || '幼苗'}</b><span>阶段</span></div>
+      <div class="tile"><b style="color:${wetCol}">${wet}%</b><span>水分</span></div>
     </div>
     <div style="height:10px;border-radius:6px;background:#efe6dc;overflow:hidden;margin:12px 0">
-      <i style="display:block;height:100%;width:${pct}%;background:linear-gradient(90deg,#9ad97f,#5fc26d)"></i>
+      <i style="display:block;height:100%;width:${Math.min(100, pct)}%;background:${p.dead ? '#b9a89a' : 'linear-gradient(90deg,#9ad97f,#5fc26d)'}"></i>
     </div>
+    <p class="note">${p.dead ? '这株已经枯了，只能拔掉重新种。' : `成长 ${pct}%。水分超过 100% 还继续浇会淹死；低于 75% 长得慢，低于 50% 停止生长，低于 25% 会旱死。`}</p>
     <div class="row2">
-      <button class="btn" id="pl-water">浇水</button>
-      <button class="btn" id="pl-fert">施肥</button>
+      <button class="btn" id="pl-water" ${p.dead ? 'disabled' : ''}>浇水</button>
+      <button class="btn" id="pl-fert" ${p.dead ? 'disabled' : ''}>施肥</button>
     </div>
-    <p class="note">浇水每 10 分钟一次，施肥每小时一次；水分和肥料都会加快成长。</p>`);
+    ${p.dead ? '<div class="row2" style="margin-top:10px"><button class="btn danger" id="pl-pull">拔掉</button></div>' : ''}`);
   const act = async (path, okMsg) => {
-    const r = await call(path, { id: p.id });
+    const r = await call(path, { id: p.id, weather: Scene.weather() });
     if (r.status !== 200) { toast(r.body.message || '还不行'); return; }
     adopt(r.body.me);
     toast(okMsg);
@@ -643,6 +673,11 @@ function openPlant(p) {
   };
   bd.querySelector('#pl-water').addEventListener('click', () => act('/api/plant/water', '浇好水了'));
   bd.querySelector('#pl-fert').addEventListener('click', () => act('/api/plant/fertilize', '施好肥了'));
+  const pull = bd.querySelector('#pl-pull');
+  if (pull) pull.addEventListener('click', async () => {
+    const r = await call('/api/plant/remove', { id: p.id });
+    if (r.status === 200) { adopt(r.body.me); closeSheet(); refresh(); toast('拔掉了'); }
+  });
 }
 
 async function doPlant(x) {
@@ -877,14 +912,55 @@ async function openAdmin() {
   }));
 }
 
+/* ---------------- 串门 ---------------- */
+async function openFriend(uid, name) {
+  const r = await call('/api/friend?uid=' + encodeURIComponent(uid), null, 'GET');
+  if (r.status !== 200) { toast(r.body.message || '看不了'); return; }
+  const f = r.body;
+  const st = f.presence && f.presence.state === 'focusing' ? '专注中' : f.presence && f.presence.state === 'breaking' ? '休息中' : f.presence && f.presence.state === 'idle' ? '在线' : '不在线';
+  const bd = openSheet(f.name, `
+    <div class="item"><img src="${f.avatar ? imgOf(f.avatar) : BASE + 'assets/pig.gif'}" alt=""><b>${esc(f.name)}</b><small>${st}</small></div>
+    <div class="tiles">
+      <div class="tile"><b>${f.todayFocus.count} 次</b><span>今日专注 · ${f.todayFocus.minutes} 分钟</span></div>
+      <div class="tile"><b>${f.streak} 天</b><span>连续打卡</span></div>
+      <div class="tile"><b>${f.cards}</b><span>图鉴</span></div>
+      <div class="tile"><b>${f.plants.length}</b><span>地里的植物</span></div>
+    </div>
+    <div class="sec">TA 的猪圈</div>
+    ${f.plants.length ? `<div class="list">${f.plants.map((p) => `<div class="item"><span style="font-size:20px">${emojiOf(p.species)}</span><b>${p.name}</b><small>${p.stage || ''} · ${Math.round((p.growth || 0) * 100)}%${p.dead ? ' · 枯' : ''}</small></div>`).join('')}</div>` : '<p class="note">还空着。</p>'}
+    <div class="row2" style="margin-top:14px">
+      <button class="btn" id="fr-pat">摸一下</button>
+      <button class="btn primary" id="fr-visit">去 TA 猪圈</button>
+    </div>
+    <p class="note">串门时能看到对方地里的植物，回自己家点顶部按钮。</p>`);
+  bd.querySelector('#fr-pat').addEventListener('click', async () => {
+    const p = await call('/api/pat', { target: uid });
+    toast(p.status === 200 ? `摸了一下 ${name} 的猪` : (p.body.message || '不行'));
+  });
+  bd.querySelector('#fr-visit').addEventListener('click', () => {
+    visiting = { uid, name };
+    Scene.setPlants(f.plants || [], ME.plants || []);
+    $('visit-name').textContent = `在 ${name} 的猪圈`;
+    $('visit-bar').classList.remove('hidden');
+    closeSheet();
+    toast(`到了 ${name} 的猪圈`, 1800);
+  });
+}
+
+function endVisit() {
+  if (!visiting) return;
+  visiting = null;
+  $('visit-bar').classList.add('hidden');
+  refresh();
+  toast('回到自己的猪圈', 1500);
+}
+
 /* ---------------- 摸一下 ---------------- */
 $('friends').addEventListener('click', async (e) => {
   const el = e.target.closest('.fr');
   if (!el) return;
   if (el.dataset.uid === ME.uid) { openProfile(); return; }
-  const r = await call('/api/pat', { target: el.dataset.uid });
-  if (r.status === 200) { playOink(1.2); toast(`摸了一下 ${el.dataset.name} 的猪`); }
-  else toast(r.body.message || '不行');
+  openFriend(el.dataset.uid, el.dataset.name);
 });
 
 /* ---------------- 事件 ---------------- */
@@ -892,6 +968,7 @@ $('sheet-x').addEventListener('click', closeSheet);
 $('sheet-ov').addEventListener('click', (e) => { if (e.target === $('sheet-ov')) closeSheet(); });
 $('h-avatar').addEventListener('click', openProfile);
 $('h-streak-box').addEventListener('click', openDaily);
+$('visit-back').addEventListener('click', endVisit);
 $('b-draw').addEventListener('click', doDraw);
 $('b-focus').addEventListener('click', openFocusPicker);
 $('b-todo').addEventListener('click', openTodo);
