@@ -42,28 +42,25 @@ header{display:flex;justify-content:space-between;align-items:center;z-index:4}
 .fr b{font-weight:600;font-family:var(--mono);font-size:11px;color:var(--pink-d)}
 .fr.off{opacity:.62}
 
-/* 猪 */
-#pig{position:absolute;z-index:3;width:120px;height:120px;object-fit:contain;
-  transform:translate(-50%,-100%);cursor:pointer;
-  filter:drop-shadow(0 10px 8px rgba(40,60,30,.28));will-change:left;pointer-events:auto}
-#pig.hop{animation:hop .55s cubic-bezier(.3,.8,.3,1)}
-#pig.roll{animation:pigroll .9s ease-in-out}
-@keyframes pigroll{
-  0%{transform:translate(-50%,-100%) rotate(0)}
-  30%{transform:translate(-50%,-100%) rotate(-16deg) translateY(-8px)}
-  65%{transform:translate(-50%,-100%) rotate(14deg) translateY(-4px)}
-  100%{transform:translate(-50%,-100%) rotate(0)}}
-#pig.wiggle{animation:pigwiggle .7s ease-in-out}
-@keyframes pigwiggle{
-  0%,100%{transform:translate(-50%,-100%) rotate(0)}
-  25%{transform:translate(-50%,-100%) rotate(7deg)}
-  75%{transform:translate(-50%,-100%) rotate(-7deg)}}
-@keyframes hop{
-  0%{transform:translate(-50%,-100%) scale(1)}
-  28%{transform:translate(-50%,-100%) translateY(-26px) scaleX(1.04) scaleY(1.06)}
-  55%{transform:translate(-50%,-100%) scaleY(.92)}
-  78%{transform:translate(-50%,-100%) translateY(-6px)}
-  100%{transform:translate(-50%,-100%)}}
+/* 猪（矢量骨架，动作由 pig.js 驱动） */
+#pig{position:absolute;z-index:3;cursor:pointer;
+  transform:translate(-50%,-100%) scaleX(var(--dir,1));
+  will-change:left;pointer-events:auto}
+#pig svg{display:block;width:100%;height:100%;overflow:visible}
+
+/* 衣柜 */
+.wd-preview{height:176px;display:flex;align-items:flex-end;justify-content:center;
+  margin:2px 0 10px;background:radial-gradient(circle at 50% 70%,#fff8ee,#ffe8d4);
+  border-radius:18px;overflow:hidden}
+.wd-preview.small{height:150px;margin:10px 0 4px}
+.wd-acts{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}
+.wd-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 0 4px}
+.wd-item{border:0;border-radius:14px;background:#fff;box-shadow:var(--shadow);padding:10px 8px;
+  font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer;
+  display:flex;flex-direction:column;gap:2px;align-items:center}
+.wd-item small{font-weight:400;font-size:11px;color:var(--dim)}
+.wd-item.on{background:var(--pink);color:#fff}
+.wd-item.on small{color:rgba(255,255,255,.85)}
 #bubble{position:absolute;z-index:5;transform:translate(-50%,-100%);background:#fff;color:var(--ink);
   font-size:13px;padding:7px 13px;border-radius:16px;white-space:nowrap;box-shadow:var(--shadow);
   animation:pop .25s ease-out}
@@ -244,7 +241,6 @@ header{display:flex;justify-content:space-between;align-items:center;z-index:4}
 #cover div{margin-top:18px;font-size:24px;font-weight:800;letter-spacing:.24em;color:var(--ink)}
 
 @media(max-width:400px){
-  #pig{width:106px;height:106px}
   .dk{height:58px}.dk b{font-size:13px}
   .f-time{font-size:70px}
   .brand{font-size:19px}

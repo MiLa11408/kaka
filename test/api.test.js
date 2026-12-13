@@ -258,6 +258,29 @@ test('头像：只能选自己抽到的卡', async () => {
   assert.equal(a.body.me.avatar, d.body.card.id);
 });
 
+test('衣柜：穿上 / 换装 / 脱下 / 拒绝错槽位', async () => {
+  const c = client();
+  const n = `妆${++seq}`;
+  await c('/api/login', { name: n });
+
+  let r = await c('/api/wardrobe/equip', { slot: 'hat', id: 'straw_hat' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.me.equipped.hat, 'straw_hat');
+
+  r = await c('/api/wardrobe/equip', { slot: 'hat', id: 'party_hat' });
+  assert.equal(r.body.me.equipped.hat, 'party_hat');
+  assert.equal((await c('/api/wardrobe/equip', { slot: 'hat', id: 'scarf' })).status, 400);
+  assert.equal((await c('/api/wardrobe/equip', { slot: 'shoes', id: 'straw_hat' })).status, 400);
+
+  r = await c('/api/wardrobe/equip', { slot: 'hat', id: null });
+  assert.equal(r.body.me.equipped.hat, undefined);
+
+  await c('/api/wardrobe/equip', { slot: 'neck', id: 'scarf' });
+  const again = await client()('/api/login', { name: n });        // 换设备后还在
+  assert.equal(again.status, 200);
+  assert.equal(again.body.me.equipped.neck, 'scarf');
+});
+
 test('统计：返回累计、今日、近 14 天、小时分布', async () => {
   const c = client();
   await c('/api/login', { name: `辰${++seq}` });

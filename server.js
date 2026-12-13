@@ -42,6 +42,18 @@ const SPECIES = {
   watermelon:{ name: '西瓜',   tall: false },
   corn:      { name: '玉米',   tall: true },
 };
+/* 装扮：测试期全部免费，服务端只校验「槽位 + id」是否匹配，并保存身上穿了什么。
+   客户端 pig.js 里 COSTUMES 的 id/slot 必须和这里一致。 */
+const COSTUME_SLOTS = ['hat', 'face', 'neck', 'body', 'back', 'tail'];
+const COSTUMES = {
+  straw_hat: 'hat', party_hat: 'hat', flower: 'hat',
+  glasses: 'face', sunglasses: 'face',
+  scarf: 'neck', bell: 'neck',
+  overalls: 'body', apron: 'body',
+  backpack: 'back', wings: 'back',
+  tail_bow: 'tail',
+};
+
 const FOCUS_MINUTES = String(process.env.FOCUS_MINUTES || '25,45').split(',').map(Number); // 测试时可改短
 const ADMIN_NAMES = new Set(String(process.env.ADMIN_NAME || '').split(',').map((s) => s.trim()).filter(Boolean));
 
@@ -125,6 +137,15 @@ async function loadCards() {
       console.warn('[cards] 拉取失败，用本地缓存：', e.message);
     }
   }
+  // 既没缓存又拉不到：用已经下载过的图片凑一份卡库，至少抽卡不是彻底不可用
+  if (!list || !list.length) {
+    const files = await fsp.readdir(IMG_DIR).catch(() => []);
+    const onDisk = files
+      .map((f) => /^(\d+)\.jpg$/.exec(f))
+      .filter(Boolean)
+      .map((m) => ({ id: Number(m[1]), title: `#${m[1]}`, file: `${m[1]}.jpg`, views: 0 }));
+    if (onDisk.length) { list = onDisk; console.warn(`[cards] PigHub 不可用，用本地 ${onDisk.length} 张图兜底`); }
+  }
   if (!list || !list.length) { console.error('!! 没有卡库，抽卡不可用'); return; }
 
   CARDS = list.map((c) => ({ ...c, rarity: rarityOf(c.id) }));
@@ -173,6 +194,7 @@ function newAccount(uid, name) {
     seeds: [], plants: [], todos: [], todoRewardDay: null, todoRewarded: 0,
     focusLog: [], breakLog: [], currentFocus: null, currentBreak: null,
     dayLog: {}, avatar: 0, station: null, pats: {},
+    equipped: {},
   };
 }
 
@@ -207,12 +229,14 @@ function cardDetail(u) {
   return out;
 }
 
-function plantStage(g) {
+/* 阶段只看长到多少；「凋谢」是枯死状态，不是进度。
+   长满之后还有 3 小时可以浇水/施肥/观赏，然后才枯。 */
+function plantStage(g, dead = false) {
+  if (dead) return '凋谢';
   if (g < 0.25) return '幼苗';
   if (g < 0.55) return '生长';
   if (g < 0.8) return '开花';
-  if (g < 1) return '成熟';
-  return '凋谢';
+  return '成熟';
 }
 
 /* 植物按小时结算：晴天/多云失水，雨天补水；水太多会淹死，太少会旱死。
@@ -221,7 +245,10 @@ function tickPlants(u, weather) {
   const now = Date.now();
   for (const p of u.plants || []) {
     if (p.water == null) p.water = 100;
-    if (p.water <= 1 && p.water > 0) p.water *= 100;      // 兼容旧数据（0-1）
+    if (p.waterV == null) {                               // 旧数据的 water 是 0–1，只换算一次
+      if (p.water > 0 && p.water <= 1) p.water *= 100;
+      p.waterV = 1;
+    }
     if (p.growth == null) p.growth = clamp((now - p.plantedAt) / GROW_MS, 0, 1);
     const last = p.lastTick || now;
     const hrs = (now - last) / 3600000;
@@ -238,7 +265,7 @@ function tickPlants(u, weather) {
     if (!p.dead) {
       if (p.water >= 50) {
         const f = p.water < 75 ? 0.35 : 1;                // 低于 75% 减速，低于 50% 停
-        p.growth = Math.min(1.05, p.growth + hrs * (1 / 8) * f);
+        p.growth = Math.min(1.05, p.growth + hrs * (1 / 2) * f);   // 满水 2 小时长满
       }
       if (p.growth >= 1 && !p.maturedAt) p.maturedAt = now;
       if (p.maturedAt && now - p.maturedAt > 3 * 3600000) p.dead = true;  // 成熟后 3 小时凋谢
@@ -248,7 +275,7 @@ function tickPlants(u, weather) {
 
 function plantView(p) {
   const g = p.growth == null ? 0 : p.growth;
-  return { ...p, water: p.water == null ? 100 : p.water, growth: g, stage: plantStage(g), dead: !!p.dead, name: SPECIES[p.species].name };
+  return { ...p, water: p.water == null ? 100 : p.water, growth: g, stage: plantStage(g, !!p.dead), dead: !!p.dead, name: SPECIES[p.species].name };
 }
 
 function presenceOf(uid) {
@@ -293,6 +320,7 @@ function meView(u) {
     wake: rec.wake, sleep: rec.sleep,
     focus: u.currentFocus || null,
     brk: u.currentBreak || null,
+    equipped: u.equipped || {},
     flags,
   };
 }
@@ -442,18 +470,22 @@ const MIME = {
   '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4',
 };
 
-function broadcast(code, type, payload) {
+/* exceptUid：动作发起人自己不需要再收一遍（客户端已经本地播报过，否则会重复一条） */
+function broadcast(code, type, payload, exceptUid) {
   const set = clients.get(code);
   if (!set) return;
   const line = `data: ${JSON.stringify({ type, ...payload })}\n\n`;
-  for (const res of set) { try { res.write(line); } catch { /* ignore */ } }
+  for (const res of set) {
+    if (exceptUid && res._pigUid === exceptUid) continue;
+    try { res.write(line); } catch { /* ignore */ }
+  }
 }
 
-function pushFeed(st, text) {
+function pushFeed(st, text, exceptUid) {
   st.feed.push({ t: Date.now(), text });
   if (st.feed.length > 60) st.feed.shift();
   writeJson(path.join(ST_DIR, `${st.code}.json`), st);
-  broadcast(st.code, 'feed', { text, t: Date.now() });
+  broadcast(st.code, 'feed', { text, t: Date.now() }, exceptUid);
 }
 
 function setPresence(u, state, endsAt = 0) {
@@ -643,7 +675,7 @@ const server = http.createServer(async (req, res) => {
       await saveUser(me);
 
       const st = stationOf(me);
-      if (st && status === 'completed') pushFeed(st, `${me.name} 完成了一次 ${f.minutes} 分钟`);
+      if (st && status === 'completed') pushFeed(st, `${me.name} 完成了一次 ${f.minutes} 分钟`, me.uid);
       return json(res, 200, { ok: true, settled: status === 'completed', status, ...result, me: meView(me) });
     }
 
@@ -734,7 +766,7 @@ const server = http.createServer(async (req, res) => {
       if (idx < 0) return json(res, 404, { error: 'no-seed', message: '没有这颗种子' });
       if (me.plants.length >= MAX_PLANTS) return json(res, 409, { error: 'full', message: `地里最多 ${MAX_PLANTS} 株` });
       const seed = me.seeds.splice(idx, 1)[0];
-      const pl = { id: 'p_' + crypto.randomBytes(4).toString('hex'), species: seed.species, x: clamp(parseFloat(body.x) || Math.random(), 0.03, 0.97), depth: Math.random(), plantedAt: Date.now(), water: 100, growth: 0, lastTick: Date.now(), matureAt: 0, dead: false };
+      const pl = { id: 'p_' + crypto.randomBytes(4).toString('hex'), species: seed.species, x: clamp(parseFloat(body.x) || Math.random(), 0.03, 0.97), depth: Math.random(), plantedAt: Date.now(), water: 100, waterV: 1, growth: 0, lastTick: Date.now(), maturedAt: 0, dead: false };
       me.plants.push(pl);
       await saveUser(me);
       return json(res, 200, { ok: true, plant: plantView(pl), me: meView(me) });
@@ -793,6 +825,24 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, avatar: id, me: meView(me) });
     }
 
+    /* ---- 衣柜 ---- */
+    if (p === '/api/wardrobe/equip' && req.method === 'POST') {
+      const body = await readBody(req);
+      const slot = String(body.slot || '');
+      const cid = body.id == null ? '' : String(body.id);
+      if (!COSTUME_SLOTS.includes(slot)) return json(res, 400, { error: 'bad-slot', message: '没有这个装扮槽位' });
+      me.equipped = { ...(me.equipped || {}) };
+      if (!cid) {
+        delete me.equipped[slot];
+      } else if (COSTUMES[cid] !== slot) {
+        return json(res, 400, { error: 'bad-costume', message: '这件装扮不能穿在这里' });
+      } else {
+        me.equipped[slot] = cid;
+      }
+      await saveUser(me);
+      return json(res, 200, { ok: true, equipped: me.equipped, me: meView(me) });
+    }
+
     /* ---- 心跳 / 摸一下 ---- */
     if (p === '/api/presence' && req.method === 'POST') {
       const body = await readBody(req);
@@ -822,6 +872,7 @@ const server = http.createServer(async (req, res) => {
         presence: presenceOf(tu.uid),
         todosDone: (tu.todos || []).filter((t) => t.done).length,
         plants: (tu.plants || []).map(plantView),
+        equipped: tu.equipped || {},
       });
     }
 
@@ -835,7 +886,7 @@ const server = http.createServer(async (req, res) => {
       me.pats[tu.uid] = dayKey();
       await saveUser(me);
       const st = stationOf(me);
-      if (st) pushFeed(st, `${me.name} 摸了一下 ${tu.name} 的猪`);
+      if (st) pushFeed(st, `${me.name} 摸了一下 ${tu.name} 的猪`, me.uid);
       return json(res, 200, { ok: true });
     }
 
@@ -894,6 +945,9 @@ const server = http.createServer(async (req, res) => {
         'X-Accel-Buffering': 'no', ...CORS,
       });
       res.write('retry: 3000\n\n');
+      // 记住是谁在听，播报时好跳过动作发起人自己
+      const qUid = String(url.searchParams.get('uid') || '');
+      res._pigUid = UID_RE.test(qUid) ? qUid : tokenOf(req);
       if (!clients.has(code)) clients.set(code, new Set());
       clients.get(code).add(res);
       req.on('close', () => clients.get(code)?.delete(res));
@@ -916,7 +970,7 @@ const server = http.createServer(async (req, res) => {
       const rel = p === '/' ? 'index.html' : decodeURIComponent(p.slice(1));
       const root = path.join(__dirname, 'public');
       const file = path.join(root, rel);
-      if (!file.startsWith(root)) return json(res, 403, { error: 'no' });
+      if (!file.startsWith(root + path.sep)) return json(res, 403, { error: 'no' });
       try {
         const buf = await fsp.readFile(file);
         res.writeHead(200, {

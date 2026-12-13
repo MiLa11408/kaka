@@ -155,14 +155,23 @@ function pushFeed(text) {
 }
 
 /* ---------------- 面板 ---------------- */
+let sheetRigs = [];                 // 面板里的预览猪，关面板时要停掉动画
+function clearSheetRigs() {
+  for (const r of sheetRigs) { try { r.destroy(); } catch { /* ignore */ } }
+  sheetRigs = [];
+}
 function openSheet(title, html) {
+  clearSheetRigs();
   $('sheet-title').textContent = title;
   $('sheet-bd').innerHTML = html;
   $('sheet-bd').scrollTop = 0;
   $('sheet-ov').classList.remove('hidden');
   return $('sheet-bd');
 }
-const closeSheet = () => $('sheet-ov').classList.add('hidden');
+function closeSheet() {
+  clearSheetRigs();
+  $('sheet-ov').classList.add('hidden');
+}
 
 /* ---------------- 渲染 ---------------- */
 function avatarOf(m) { return m.avatar ? imgOf(m.avatar) : BASE + 'assets/pig.gif'; }
@@ -171,6 +180,7 @@ function render() {
   if (!ME || !S) return;
   $('h-streak').textContent = ME.streak || 0;
   $('h-avatar-img').src = avatarOf(ME);
+  applyWardrobe();
 
   // 朋友
   $('friends').innerHTML = S.members.map((m) => {
@@ -424,34 +434,25 @@ async function cancelNotify(id) {
 /* ---------------- 猪 ---------------- */
 const pig = $('pig');
 const pigS = { x: innerWidth / 2, y: 0, tx: 0, ty: 0, walking: false, until: 0, mode: 'idle', last: 0, dir: 1, ox: 0, oy: 0, vw: 0 };
+const pigRig = PigRig.create(pig, { height: innerWidth < 420 ? 92 : 104 });
 
-/* 两张素材的画布和留白差很多：pig.gif 512×512 猪几乎占满，walk.gif 347×304 猪只占中间。
-   按「非透明像素的实际包围盒」归一化，换成同样高度、脚底对齐，切换动作就不会跳。 */
-const PIG_METRICS = {
-  idle: { w: 512, h: 512, cx: 21, cy: 65, cw: 482, ch: 417 },
-  walk: { w: 347, h: 304, cx: 26, cy: 72, cw: 307, ch: 219 },
-};
-
-function applyPigMode(mode) {
-  const m = PIG_METRICS[mode] || PIG_METRICS.idle;
-  const target = innerWidth < 420 ? 92 : 104;      // 希望猪身内容的高度
-  const s = target / m.ch;
-  pig.style.width = (m.w * s) + 'px';
-  pig.style.height = (m.h * s) + 'px';
-  pigS.ox = -((m.cx + m.cw / 2) - m.w / 2) * s;    // 让内容中心对准坐标
-  pigS.oy = (m.h - (m.cy + m.ch)) * s - 3;         // 让脚底贴住地面
+/* 所有动作由矢量骨架自己算，这里只负责把「猪身内容」缩放到合适高度并贴住地面。 */
+function applyPigMode() {
+  const m = pigRig.setHeight(innerWidth < 420 ? 92 : 104);
+  pigS.ox = m.ox;
+  pigS.oy = m.oy;
   pigS.vw = innerWidth;
 }
+applyPigMode();
 
 function setPigMode(mode) {
   if (pigS.mode === mode) return;
   pigS.mode = mode;
-  applyPigMode(mode);
-  pig.src = BASE + (mode === 'walk' ? 'assets/walk.gif' : 'assets/pig.gif');
+  pigRig.setMode(mode);
 }
 
 function pigTick(dt) {
-  if (pigS.vw !== innerWidth) applyPigMode(pigS.mode);
+  if (pigS.vw !== innerWidth) applyPigMode();
   const WW = Scene.worldW();
   const gy = Scene.groundY();
   const range = Math.min(focusingNow ? 92 : 150, (innerHeight - gy) * 0.5);
@@ -471,7 +472,7 @@ function pigTick(dt) {
     const dist = Math.hypot(dx, dy);
     const sp = pigS.speed * (sleeping ? 0.45 : 1) * (focusingNow ? 0.6 : 1);
     if (dist < 3) {
-      pigS.walking = false; setPigMode('idle');
+      pigS.walking = false; setPigMode(sleeping ? 'sleep' : 'idle');
       pigS.speed = 26 + Math.random() * 56;          // 每次停下换一个速度，走起来时快时慢
       pigS.until = now + (focusingNow ? 6000 : 1600) + Math.random() * (sleeping ? 9000 : 3800);
     } else {
@@ -486,29 +487,38 @@ function pigTick(dt) {
       }
     }
   } else if (now > pigS.until) {
-    // 随机动作：走一走 / 原地蹦 / 打滚 / 甩头 / 转个身
-    const r = Math.random();
-    if (r < 0.10) {
-      hopPig();
-      pigS.until = now + 800 + Math.random() * 900;
-    } else if (r < 0.20) {
-      pigAnim('roll', 900);
-      pigS.until = now + 1000 + Math.random() * 700;
-    } else if (r < 0.30) {
-      pigAnim('wiggle', 700);
-      pigS.until = now + 800 + Math.random() * 700;
-    } else if (r < 0.44) {
-      pigS.dir = Math.random() < 0.5 ? 1 : -1;
-      pigS.until = now + 1400 + Math.random() * 2000;
+    if (sleeping) {
+      setPigMode('sleep');
+      pigS.until = now + 5000;
     } else {
-      pigS.tx = half + 80 + Math.random() * Math.max(20, WW - half * 2 - 160);
-      pigS.ty = y0 + Math.random() * range;
-      pigS.walking = true; setPigMode('walk');
+      setPigMode('idle');
+      // 随机动作：走一走 / 蹦 / 打滚 / 伸懒腰 / 跳舞 / 坐 / 吃 / 拱地 / 转身
+      const r = Math.random();
+      let ms = 0;
+      if (r < 0.09) ms = pigRig.play('hop');
+      else if (r < 0.17) ms = pigRig.play('roll');
+      else if (r < 0.24) ms = pigRig.play('stretch');
+      else if (r < 0.31) ms = pigRig.play('dance');
+      else if (r < 0.40) ms = pigRig.play('sit');
+      else if (r < 0.49) ms = pigRig.play('eat');
+      else if (r < 0.57) ms = pigRig.play('sniff');
+      else if (r < 0.68) {
+        pigS.dir = Math.random() < 0.5 ? 1 : -1;
+        ms = 500;
+      } else {
+        pigS.tx = half + 80 + Math.random() * Math.max(20, WW - half * 2 - 160);
+        pigS.ty = y0 + Math.random() * range;
+        pigS.walking = true; setPigMode('walk');
+      }
+      pigS.until = now + (ms || 900) + 1200 + Math.random() * 2400;
     }
   }
+  if (!sleeping && pigS.mode === 'sleep' && !pigS.walking) setPigMode('idle');
+  pigRig.setDir(pigS.dir);
+  pigRig.setSpeed(pigS.walking ? pigS.speed : 0);
+  pigRig.update(dt);
   pig.style.left = (pigS.x - Scene.camX() + pigS.ox) + 'px';
   pig.style.top = (pigS.y + pigS.oy) + 'px';
-  pig.style.scale = pigS.dir > 0 ? '1 1' : '-1 1';
 }
 
 let bubbleTimer = null;
@@ -523,25 +533,13 @@ function say(text) {
   bubbleTimer = setTimeout(() => b.classList.add('hidden'), 2200);
 }
 
-function hopPig() {
-  pig.classList.remove('hop');
-  void pig.offsetWidth;
-  pig.classList.add('hop');
-  setTimeout(() => pig.classList.remove('hop'), 620);
-}
-
-function pigAnim(cls, ms) {
-  pig.classList.remove('roll', 'wiggle');
-  void pig.offsetWidth;
-  pig.classList.add(cls);
-  setTimeout(() => pig.classList.remove(cls), ms);
-}
-
 const LINES = ['哼哼。', '今天也要加油。', '地里又长草了。', '你来了。', '抽到新的了吗？', '我想吃胡萝卜。', '别摸了，该专注了。', '朋友那边还好吗？'];
 const NIGHT_LINES = ['呼……', '（睡着了）', 'z z'];
 pig.addEventListener('click', (e) => {
   e.stopPropagation();
-  hopPig();
+  pigS.walking = false;                 // 走路时被摸，先停下来，别一边走一边蹭
+  setPigMode('idle');
+  pigRig.play('pet');
   playOink(0.9 + Math.random() * 0.3);
   const hour = Scene.hour();
   say((hour >= 23 || hour < 6) ? NIGHT_LINES[Math.floor(Math.random() * NIGHT_LINES.length)]
@@ -658,7 +656,7 @@ function openPlant(p) {
     <div style="height:10px;border-radius:6px;background:#efe6dc;overflow:hidden;margin:12px 0">
       <i style="display:block;height:100%;width:${Math.min(100, pct)}%;background:${p.dead ? '#b9a89a' : 'linear-gradient(90deg,#9ad97f,#5fc26d)'}"></i>
     </div>
-    <p class="note">${p.dead ? '这株已经枯了，只能拔掉重新种。' : `成长 ${pct}%。水分超过 100% 还继续浇会淹死；低于 75% 长得慢，低于 50% 停止生长，低于 25% 会旱死。`}</p>
+    <p class="note">${p.dead ? '这株已经枯了，只能拔掉重新种。' : `成长 ${pct}%。水分低于 75% 长得慢，低于 50% 停止生长，低于 25% 会旱死；高于 150% 会淹死（浇过一次再浇会叠加）。`}</p>
     <div class="row2">
       <button class="btn" id="pl-water" ${p.dead ? 'disabled' : ''}>浇水</button>
       <button class="btn" id="pl-fert" ${p.dead ? 'disabled' : ''}>施肥</button>
@@ -837,8 +835,9 @@ async function openProfile() {
     <div class="sec">专注方式</div>
     <div class="toggle" id="p-cycle"><span>连续专注 · 自动番茄钟<br><small style="font-weight:400;color:var(--dim)">专注结束自动进休息，休息结束自动开下一轮</small></span><span class="sw ${autoCycle ? 'on' : ''}"></span></div>
     <div class="sec">更多</div>
-    <div class="row2"><button class="btn" id="p-stats">统计</button><button class="btn" id="p-station">站与邀请</button></div>
-    <div class="row2"><button class="btn" id="p-sound">声音：${soundOn ? '开' : '关'}</button>${ME.admin ? '<button class="btn" id="p-admin">开发者</button>' : '<button class="btn" id="p-logout">换个名字</button>'}</div>
+    <div class="row2"><button class="btn" id="p-wardrobe">衣柜</button><button class="btn" id="p-stats">统计</button></div>
+    <div class="row2"><button class="btn" id="p-station">站与邀请</button><button class="btn" id="p-sound">声音：${soundOn ? '开' : '关'}</button></div>
+    <div class="row2">${ME.admin ? '<button class="btn" id="p-admin">开发者</button>' : '<button class="btn" id="p-logout">换个名字</button>'}</div>
     ${ME.admin ? '<div class="row2"><button class="btn" id="p-logout">换个名字</button></div>' : ''}`);
   bd.querySelectorAll('[data-av]').forEach((b) => b.addEventListener('click', async () => {
     const r = await call('/api/avatar', { cardId: Number(b.dataset.av) });
@@ -851,6 +850,7 @@ async function openProfile() {
   };
   bd.querySelector('#dc-wake').addEventListener('click', () => daycheck('wake'));
   bd.querySelector('#dc-sleep').addEventListener('click', () => daycheck('sleep'));
+  bd.querySelector('#p-wardrobe').addEventListener('click', openWardrobe);
   bd.querySelector('#p-stats').addEventListener('click', openStats);
   bd.querySelector('#p-cycle').addEventListener('click', () => {
     autoCycle = !autoCycle;
@@ -865,6 +865,55 @@ async function openProfile() {
   bd.querySelector('#p-logout').addEventListener('click', () => { closeSheet(); logout(); });
   const adm = bd.querySelector('#p-admin');
   if (adm) adm.addEventListener('click', openAdmin);
+}
+
+/* ---------------- 衣柜 ---------------- */
+function applyWardrobe() {
+  pigRig.setEquipped((ME && ME.equipped) || {});
+}
+
+function openWardrobe() {
+  const eq = { ...((ME && ME.equipped) || {}) };
+  const groups = PigRig.SLOT_ORDER.map((slot) => {
+    const items = PigRig.COSTUME_LIST.filter((c) => c.slot === slot);
+    if (!items.length) return '';
+    return `<div class="sec">${PigRig.SLOT_LABEL[slot]}</div>
+      <div class="wd-grid">${items.map((c) => `<button class="wd-item ${eq[slot] === c.id ? 'on' : ''}" data-slot="${slot}" data-cid="${c.id}">
+        ${c.name}<small>${eq[slot] === c.id ? '已穿上' : '点击穿上'}</small></button>`).join('')}</div>`;
+  }).join('');
+  const bd = openSheet('衣柜', `
+    <div class="wd-preview" id="wd-preview"></div>
+    <div class="wd-acts">
+      <button class="mini" data-act="idle">待机</button>
+      <button class="mini" data-act="walk">走路</button>
+      <button class="mini" data-act="sleep">趴睡</button>
+      <button class="mini" data-act="roll">打滚</button>
+      <button class="mini" data-act="dance">跳舞</button>
+    </div>
+    <p class="note">测试期全部免费。装扮挂在猪的部件上，会跟着每个动作一起动。</p>
+    ${groups}`);
+  const prev = PigRig.create(bd.querySelector('#wd-preview'), { height: 128, auto: true });
+  prev.setEquipped(eq);
+  sheetRigs.push(prev);
+  bd.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+    const a = b.dataset.act;
+    if (a === 'idle' || a === 'walk' || a === 'sleep') {
+      prev.setMode(a);
+      prev.setSpeed(60);
+    } else {
+      prev.setMode('idle');
+      prev.play(a);
+    }
+  }));
+  bd.querySelectorAll('.wd-item').forEach((b) => b.addEventListener('click', async () => {
+    const slot = b.dataset.slot, cid = b.dataset.cid;
+    const cur = (ME.equipped || {})[slot];
+    const r = await call('/api/wardrobe/equip', { slot, id: cur === cid ? null : cid });
+    if (r.status !== 200) { toast(r.body.message || '换不了'); return; }
+    adopt(r.body.me);
+    applyWardrobe();
+    openWardrobe();
+  }));
 }
 
 /* ---------------- 站 ---------------- */
@@ -920,6 +969,7 @@ async function openFriend(uid, name) {
   const st = f.presence && f.presence.state === 'focusing' ? '专注中' : f.presence && f.presence.state === 'breaking' ? '休息中' : f.presence && f.presence.state === 'idle' ? '在线' : '不在线';
   const bd = openSheet(f.name, `
     <div class="item"><img src="${f.avatar ? imgOf(f.avatar) : BASE + 'assets/pig.gif'}" alt=""><b>${esc(f.name)}</b><small>${st}</small></div>
+    <div class="wd-preview small" id="fr-pig"></div>
     <div class="tiles">
       <div class="tile"><b>${f.todayFocus.count} 次</b><span>今日专注 · ${f.todayFocus.minutes} 分钟</span></div>
       <div class="tile"><b>${f.streak} 天</b><span>连续打卡</span></div>
@@ -933,6 +983,9 @@ async function openFriend(uid, name) {
       <button class="btn primary" id="fr-visit">去 TA 猪圈</button>
     </div>
     <p class="note">串门时能看到对方地里的植物，回自己家点顶部按钮。</p>`);
+  const frRig = PigRig.create(bd.querySelector('#fr-pig'), { height: 112, auto: true });
+  frRig.setEquipped(f.equipped || {});
+  sheetRigs.push(frRig);
   bd.querySelector('#fr-pat').addEventListener('click', async () => {
     const p = await call('/api/pat', { target: uid });
     toast(p.status === 200 ? `摸了一下 ${name} 的猪` : (p.body.message || '不行'));
@@ -1024,7 +1077,7 @@ async function settleIfPending(f) {
 /* ---------------- 实时 ---------------- */
 function connect() {
   if (es) { try { es.close(); } catch { /* ignore */ } }
-  es = new EventSource(api(`api/stream?code=${encodeURIComponent(CODE)}`));
+  es = new EventSource(api(`api/stream?code=${encodeURIComponent(CODE)}&uid=${encodeURIComponent(UID)}`));
   es.addEventListener('message', (e) => {
     try {
       const m = JSON.parse(e.data);
@@ -1105,9 +1158,10 @@ function enter() {
     pigS.x = Scene.worldW() / 2;
   }
   render();
-  connect();
-  heartbeat();
-  loadWeather();
+  // 截图 / 调试时可以关掉长连接和天气请求，避免页面一直占着网络
+  const q = new URLSearchParams(location.search);
+  if (!q.has('nostream')) { connect(); heartbeat(); }
+  if (!q.has('noweather')) loadWeather();
 }
 
 /* ---------------- 天气（定位 + Open-Meteo） ---------------- */
@@ -1214,7 +1268,7 @@ async function boot() {
   if (ok && open) setTimeout(() => {
     if (open === 'book') openBook(); else if (open === 'todo') openTodo(); else if (open === 'stats') openStats();
     else if (open === 'profile') openProfile(); else if (open === 'station') openStation(); else if (open === 'admin') openAdmin();
-    else if (open === 'seeds') openSeeds();
+    else if (open === 'wardrobe') openWardrobe(); else if (open === 'seeds') openSeeds();
   }, 400);
   if (qc || qn) history.replaceState(null, '', location.pathname);
 }
