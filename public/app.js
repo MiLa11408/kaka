@@ -872,12 +872,40 @@ async function openProfile() {
 }
 
 /* ---------------- 衣柜 ---------------- */
+/* 新版服务端会在 me 里带 equipped；旧版服务端没有这个字段（测试版 APK 连旧服务时），
+   这时先存在本机 localStorage 里，至少能试穿和看动作。 */
+function equippedOf() {
+  if (ME && ME.equipped && typeof ME.equipped === 'object') return ME.equipped;
+  return read('pig.wardrobe') || {};
+}
+
+async function equipCostume(slot, cid) {
+  const cur = equippedOf()[slot];
+  const nextId = cur === cid ? null : cid;
+  const r = await call('/api/wardrobe/equip', { slot, id: nextId });
+  if (r.status === 200) {
+    adopt(r.body.me);
+    if (ME && ME.equipped) write('pig.wardrobe', null);    // 服务端已接管
+    return true;
+  }
+  if (r.status === 404 || r.status === 0) {
+    const next = { ...equippedOf() };
+    if (nextId) next[slot] = nextId; else delete next[slot];
+    write('pig.wardrobe', next);
+    ME = { ...ME, equipped: next };
+    return true;
+  }
+  toast(r.body.message || '换不了');
+  return false;
+}
+
 function applyWardrobe() {
-  pigRig.setEquipped((ME && ME.equipped) || {});
+  pigRig.setEquipped(equippedOf());
 }
 
 function openWardrobe() {
-  const eq = { ...((ME && ME.equipped) || {}) };
+  const eq = { ...equippedOf() };
+  const localOnly = !(ME && ME.equipped && typeof ME.equipped === 'object');
   const groups = PigRig.SLOT_ORDER.map((slot) => {
     const items = PigRig.COSTUME_LIST.filter((c) => c.slot === slot);
     if (!items.length) return '';
@@ -896,7 +924,7 @@ function openWardrobe() {
       <button class="mini" data-act="look">东张西望</button>
       <button class="mini" data-act="shake">抖抖</button>
     </div>
-    <p class="note">测试期全部免费。装扮挂在猪的部件上，会跟着每个动作一起动；再点一次已穿上的可以脱下。</p>
+    <p class="note">测试期全部免费。装扮挂在猪的部件上，会跟着每个动作一起动；再点一次已穿上的可以脱下。${localOnly ? '<br>当前服务器还是旧版，试装只保存在这台手机上。' : ''}</p>
     ${groups}`);
   const prev = PigRig.create(bd.querySelector('#wd-preview'), { height: 128, auto: true });
   prev.setEquipped(eq);
@@ -904,7 +932,7 @@ function openWardrobe() {
 
   // 换装只刷新按钮状态和预览，不重开面板（否则滚动条会跳回顶部）
   const syncButtons = () => {
-    const nowEq = (ME && ME.equipped) || {};
+    const nowEq = equippedOf();
     prev.setEquipped(nowEq);
     bd.querySelectorAll('.wd-item').forEach((b) => {
       const on = nowEq[b.dataset.slot] === b.dataset.cid;
@@ -926,11 +954,8 @@ function openWardrobe() {
     }
   }));
   bd.querySelectorAll('.wd-item').forEach((b) => b.addEventListener('click', async () => {
-    const slot = b.dataset.slot, cid = b.dataset.cid;
-    const cur = (ME.equipped || {})[slot];
-    const r = await call('/api/wardrobe/equip', { slot, id: cur === cid ? null : cid });
-    if (r.status !== 200) { toast(r.body.message || '换不了'); return; }
-    adopt(r.body.me);
+    const ok = await equipCostume(b.dataset.slot, b.dataset.cid);
+    if (!ok) return;
     applyWardrobe();
     syncButtons();
   }));
