@@ -279,6 +279,25 @@ test('衣柜：穿上 / 换装 / 脱下 / 拒绝错槽位', async () => {
   const again = await client()('/api/login', { name: n });        // 换设备后还在
   assert.equal(again.status, 200);
   assert.equal(again.body.me.equipped.neck, 'scarf');
+
+  // 每个槽位的新增装扮都能正常穿上
+  for (const [slot, id] of [['hat', 'crown'], ['neck', 'bowtie'], ['back', 'cape']]) {
+    const x = await c('/api/wardrobe/equip', { slot, id });
+    assert.equal(x.status, 200);
+    assert.equal(x.body.me.equipped[slot], id);
+  }
+});
+
+test('衣柜：好友资料里能看到对方穿的装扮', async () => {
+  const a = client();
+  const b = client();
+  const na = `衣${++seq}`, nb = `裤${++seq}`;
+  const ja = await a('/api/login', { name: na });
+  await b('/api/login', { name: nb, code: ja.body.code });
+  await a('/api/wardrobe/equip', { slot: 'hat', id: 'party_hat' });
+  const f = await b('/api/friend?uid=' + encodeURIComponent(ja.body.uid), 'GET');
+  assert.equal(f.status, 200);
+  assert.equal(f.body.equipped.hat, 'party_hat');
 });
 
 test('统计：返回累计、今日、近 14 天、小时分布', async () => {

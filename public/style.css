@@ -54,6 +54,7 @@ header{display:flex;justify-content:space-between;align-items:center;z-index:4}
   border-radius:18px;overflow:hidden}
 .wd-preview.small{height:150px;margin:10px 0 4px}
 .wd-acts{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}
+.wd-acts .mini.on{background:var(--pink);color:#fff}
 .wd-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 0 4px}
 .wd-item{border:0;border-radius:14px;background:#fff;box-shadow:var(--shadow);padding:10px 8px;
   font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer;

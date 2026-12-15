@@ -82,6 +82,7 @@ function logout() {
   UID = ''; CODE = ''; ME = null; S = null;
   localStorage.removeItem('pig.uid'); localStorage.removeItem('pig.code');
   if (es) { try { es.close(); } catch { /* ignore */ } es = null; }
+  closeSheet();
   $('main').classList.add('hidden');
   $('login').classList.remove('hidden');
 }
@@ -460,7 +461,7 @@ function pigTick(dt) {
   const half = 78;                                   // 猪身一半宽 + 边距，别走出猪圈
   const hour = Scene.hour();
   const sleeping = hour >= 23 || hour < 6;
-  $('zzz').classList.toggle('hidden', !sleeping || pigS.walking);
+  $('zzz').classList.toggle('hidden', !sleeping || pigS.walking || pigRig.isBusy());
 
   if (!pigS.y) { pigS.y = y0 + range * 0.35; pigS.x = WW / 2; }
   if (!pigS.speed) pigS.speed = 44;
@@ -486,23 +487,25 @@ function pigTick(dt) {
         pigS.tx = half + 80 + Math.random() * Math.max(20, WW - half * 2 - 160);
       }
     }
-  } else if (now > pigS.until) {
+  } else if (now > pigS.until && !pigRig.isBusy()) {
     if (sleeping) {
       setPigMode('sleep');
       pigS.until = now + 5000;
     } else {
       setPigMode('idle');
-      // 随机动作：走一走 / 蹦 / 打滚 / 伸懒腰 / 跳舞 / 坐 / 吃 / 拱地 / 转身
+      // 随机动作：走一走 / 蹦 / 打滚 / 伸懒腰 / 跳舞 / 坐 / 吃 / 拱地 / 东张西望 / 抖抖 / 转身
       const r = Math.random();
       let ms = 0;
-      if (r < 0.09) ms = pigRig.play('hop');
-      else if (r < 0.17) ms = pigRig.play('roll');
-      else if (r < 0.24) ms = pigRig.play('stretch');
-      else if (r < 0.31) ms = pigRig.play('dance');
-      else if (r < 0.40) ms = pigRig.play('sit');
-      else if (r < 0.49) ms = pigRig.play('eat');
-      else if (r < 0.57) ms = pigRig.play('sniff');
-      else if (r < 0.68) {
+      if (r < 0.08) ms = pigRig.play('hop');
+      else if (r < 0.15) ms = pigRig.play('roll');
+      else if (r < 0.21) ms = pigRig.play('stretch');
+      else if (r < 0.27) ms = pigRig.play('dance');
+      else if (r < 0.35) ms = pigRig.play('sit');
+      else if (r < 0.43) ms = pigRig.play('eat');
+      else if (r < 0.50) ms = pigRig.play('sniff');
+      else if (r < 0.57) ms = pigRig.play('look');
+      else if (r < 0.64) ms = pigRig.play('shake');
+      else if (r < 0.73) {
         pigS.dir = Math.random() < 0.5 ? 1 : -1;
         ms = 500;
       } else {
@@ -538,8 +541,9 @@ const NIGHT_LINES = ['呼……', '（睡着了）', 'z z'];
 pig.addEventListener('click', (e) => {
   e.stopPropagation();
   pigS.walking = false;                 // 走路时被摸，先停下来，别一边走一边蹭
-  setPigMode('idle');
-  pigRig.play('pet');
+  setPigMode('idle');                   // 夜里被摸会先醒过来蹭一会儿，之后自己睡回去
+  const ms = pigRig.play('pet');
+  pigS.until = performance.now() + (ms || 1350) + 800;   // 摸完先歇一下，别立刻又跑走
   playOink(0.9 + Math.random() * 0.3);
   const hour = Scene.hour();
   say((hour >= 23 || hour < 6) ? NIGHT_LINES[Math.floor(Math.random() * NIGHT_LINES.length)]
@@ -884,18 +888,34 @@ function openWardrobe() {
   const bd = openSheet('衣柜', `
     <div class="wd-preview" id="wd-preview"></div>
     <div class="wd-acts">
-      <button class="mini" data-act="idle">待机</button>
+      <button class="mini on" data-act="idle">待机</button>
       <button class="mini" data-act="walk">走路</button>
       <button class="mini" data-act="sleep">趴睡</button>
       <button class="mini" data-act="roll">打滚</button>
       <button class="mini" data-act="dance">跳舞</button>
+      <button class="mini" data-act="look">东张西望</button>
+      <button class="mini" data-act="shake">抖抖</button>
     </div>
-    <p class="note">测试期全部免费。装扮挂在猪的部件上，会跟着每个动作一起动。</p>
+    <p class="note">测试期全部免费。装扮挂在猪的部件上，会跟着每个动作一起动；再点一次已穿上的可以脱下。</p>
     ${groups}`);
   const prev = PigRig.create(bd.querySelector('#wd-preview'), { height: 128, auto: true });
   prev.setEquipped(eq);
   sheetRigs.push(prev);
+
+  // 换装只刷新按钮状态和预览，不重开面板（否则滚动条会跳回顶部）
+  const syncButtons = () => {
+    const nowEq = (ME && ME.equipped) || {};
+    prev.setEquipped(nowEq);
+    bd.querySelectorAll('.wd-item').forEach((b) => {
+      const on = nowEq[b.dataset.slot] === b.dataset.cid;
+      b.classList.toggle('on', on);
+      const sm = b.querySelector('small');
+      if (sm) sm.textContent = on ? '已穿上' : '点击穿上';
+    });
+  };
+
   bd.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+    bd.querySelectorAll('[data-act]').forEach((x) => x.classList.toggle('on', x === b));
     const a = b.dataset.act;
     if (a === 'idle' || a === 'walk' || a === 'sleep') {
       prev.setMode(a);
@@ -912,7 +932,7 @@ function openWardrobe() {
     if (r.status !== 200) { toast(r.body.message || '换不了'); return; }
     adopt(r.body.me);
     applyWardrobe();
-    openWardrobe();
+    syncButtons();
   }));
 }
 

@@ -53,6 +53,17 @@ const PigRig = (() => {
         <circle cx="-8" cy="-2" r="6" fill="#FF86AC"/><circle cx="0" cy="0" r="4" fill="#FFD35C"/>
       </g>`,
     },
+    crown: {
+      name: '小皇冠', slot: 'hat',
+      svg: `<g transform="translate(0 2)">
+        <path d="M58 58 L54 28 L70 41 L82 22 L94 41 L110 28 L106 58 Z" fill="#FFD35C" stroke="#D9A93A" stroke-width="2" stroke-linejoin="round"/>
+        <rect x="58" y="50" width="48" height="9" rx="4.5" fill="#F2C044"/>
+        <circle cx="82" cy="21" r="4" fill="#FF7FA8"/>
+        <circle cx="54" cy="27" r="3.5" fill="#FF7FA8"/>
+        <circle cx="110" cy="27" r="3.5" fill="#FF7FA8"/>
+        <circle cx="82" cy="54" r="3" fill="#E4576B"/>
+      </g>`,
+    },
     glasses: {
       name: '圆框眼镜', slot: 'face',
       svg: `<g fill="none" stroke="#4A3B33" stroke-width="3">
@@ -86,6 +97,14 @@ const PigRig = (() => {
         <path d="M100 143 C118 136 146 138 162 148" stroke="#6B5140" stroke-width="8" fill="none" stroke-linecap="round"/>
         <circle cx="158" cy="161" r="9.5" fill="#FFD35C" stroke="#C9A23C" stroke-width="2"/>
         <path d="M154 161 L162 161" stroke="#9A7523" stroke-width="2" stroke-linecap="round"/>
+      </g>`,
+    },
+    bowtie: {
+      name: '蝴蝶结领结', slot: 'neck',
+      svg: `<g transform="translate(150 158)">
+        <path d="M0 0 L-26 -13 L-26 13 Z" fill="#5B8FD6"/>
+        <path d="M0 0 L26 -13 L26 13 Z" fill="#5B8FD6"/>
+        <circle cx="0" cy="0" r="7" fill="#4A7CC0"/>
       </g>`,
     },
     overalls: {
@@ -130,6 +149,14 @@ const PigRig = (() => {
         <path d="M200 88 C218 80 230 88 224 102 C219 112 204 108 198 98 Z" fill="#FFF4E8" stroke="#EADFD2" stroke-width="2"/>
       </g>`,
     },
+    cape: {
+      name: '小披风', slot: 'back',
+      svg: `<g>
+        <path d="M132 74 C168 70 206 88 214 114 C218 136 210 156 198 168 L176 154 C186 136 180 110 150 100 Z" fill="#E4576B"/>
+        <path d="M144 80 C170 78 198 92 206 112" stroke="#F07A8A" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <circle cx="136" cy="77" r="5" fill="#FFD35C"/>
+      </g>`,
+    },
     tail_bow: {
       name: '尾巴蝴蝶结', slot: 'tail',
       svg: `<g transform="translate(216 66) rotate(-10)">
@@ -142,11 +169,12 @@ const PigRig = (() => {
 
   const COSTUME_LIST = Object.keys(COSTUMES).map((id) => ({ id, name: COSTUMES[id].name, slot: COSTUMES[id].slot }));
 
-  const DURATION = { hop: 800, roll: 1150, pet: 1350, sit: 2700, eat: 2900, sniff: 2500, stretch: 2100, dance: 2600 };
+  const DURATION = {
+    hop: 800, roll: 1150, pet: 1350, sit: 2700, eat: 2900,
+    sniff: 2500, stretch: 2100, dance: 2600, look: 2400, shake: 950,
+  };
   const CONTENT_H = 157;          // 从耳尖到脚底的设计高度
   const PIVOT_X = 120, PIVOT_Y = 186;
-
-  let seq = 0;
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -192,7 +220,6 @@ const PigRig = (() => {
   }
 
   function create(container, opts = {}) {
-    const id = ++seq;
     container.classList.add('pig-rig');
     container.innerHTML = markup();
     const svg = container.querySelector('.pr-svg');
@@ -235,14 +262,17 @@ const PigRig = (() => {
     }
 
     function setEquipped(map) {
-      const next = map || {};
-      const key = JSON.stringify(next);
-      if (key === JSON.stringify(state.equipped)) return;
-      state.equipped = { ...next };
+      const raw = map || {};
+      const next = {};
       for (const slot of SLOT_ORDER) {
-        const id2 = next[slot];
-        const c = id2 && COSTUMES[id2];
-        parts.slots[slot].innerHTML = c && c.slot === slot ? c.svg : '';
+        const id2 = raw[slot];
+        if (id2 && COSTUMES[id2] && COSTUMES[id2].slot === slot) next[slot] = id2;
+      }
+      const key = SLOT_ORDER.map((s) => next[s] || '').join('|');
+      if (key === SLOT_ORDER.map((s) => state.equipped[s] || '').join('|')) return;
+      state.equipped = next;
+      for (const slot of SLOT_ORDER) {
+        parts.slots[slot].innerHTML = next[slot] ? COSTUMES[next[slot]].svg : '';
       }
     }
 
@@ -387,6 +417,28 @@ const PigRig = (() => {
           headRot: -s * 5, headY: 0,
           legs: [s * 16, -s * 16, -s * 12, s * 12],
           eye: 0.85, tail: 22 * Math.sin(state.t * 9), earB: -s * 5, earF: s * 5,
+        };
+      }
+      if (a.name === 'look') {
+        const e = k < 0.12 ? ease(k / 0.12) : k > 0.88 ? 1 - ease((k - 0.88) / 0.12) : 1;
+        const turn = Math.sin(k * Math.PI * 4) * e;            // 左看右看两次
+        return {
+          ...base,
+          ty: 0, rot: 0, sx: 1, sy: 1,
+          headRot: turn * 8, headY: -Math.abs(turn) * 2,
+          eye: 0.95, tail: Math.sin(state.t * 3.5) * 9,
+          legs: [turn * 3, -turn * 3, 0, 0],
+          earB: turn * 5, earF: -turn * 5,
+        };
+      }
+      if (a.name === 'shake') {
+        const s = Math.sin(k * Math.PI * 18) * (1 - k * 0.7);
+        return {
+          ...base,
+          ty: -2 * Math.abs(s), rot: s * 3.5, sx: 1 + 0.02 * Math.abs(s), sy: 1 - 0.012 * Math.abs(s),
+          headRot: s * 4, headY: 0,
+          legs: [s * 4, -s * 4, -s * 3, s * 3],
+          eye: 0.7, tail: s * 20, earB: -s * 11, earF: s * 11,
         };
       }
       return null;

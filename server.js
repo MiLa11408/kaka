@@ -46,11 +46,11 @@ const SPECIES = {
    客户端 pig.js 里 COSTUMES 的 id/slot 必须和这里一致。 */
 const COSTUME_SLOTS = ['hat', 'face', 'neck', 'body', 'back', 'tail'];
 const COSTUMES = {
-  straw_hat: 'hat', party_hat: 'hat', flower: 'hat',
+  straw_hat: 'hat', party_hat: 'hat', flower: 'hat', crown: 'hat',
   glasses: 'face', sunglasses: 'face',
-  scarf: 'neck', bell: 'neck',
+  scarf: 'neck', bell: 'neck', bowtie: 'neck',
   overalls: 'body', apron: 'body',
-  backpack: 'back', wings: 'back',
+  backpack: 'back', wings: 'back', cape: 'back',
   tail_bow: 'tail',
 };
 
