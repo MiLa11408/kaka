@@ -16,8 +16,8 @@ const PigRig = (() => {
   const BODY = '#FFD2B1';
   const BODY_TAIL = '#F2BC9C';
   const PINK = '#E6508F';
-  const SNOUT = '#FFA89F';
-  const NOSTRIL = '#E8607F';
+  const SNOUT = '#FF9FA8';
+  const NOSTRIL = '#E6508F';
   const EYE = '#2D2D2B';
 
   const SLOT_ORDER = ['hat', 'face', 'neck', 'body', 'back', 'tail'];
@@ -159,7 +159,7 @@ const PigRig = (() => {
     },
     tail_bow: {
       name: '尾巴蝴蝶结', slot: 'tail',
-      svg: `<g transform="translate(216 66) rotate(-10)">
+      svg: `<g transform="translate(222 68) rotate(-10)">
         <path d="M0 2 C-12 -8 -20 6 -8 12 C-3 14 0 8 0 2 Z" fill="#FF7FA8"/>
         <path d="M0 2 C12 -8 20 6 8 12 C3 14 0 8 0 2 Z" fill="#FF7FA8"/>
         <circle cx="0" cy="5" r="3.6" fill="#E4576B"/>
@@ -180,37 +180,42 @@ const PigRig = (() => {
   const rand = (a, b) => a + Math.random() * (b - a);
   const ease = (t) => t * t * (3 - 2 * t);
 
-  /* 猪的画布。所有部件都要能单独变换，所以不用一整张图。 */
+  /* 猪的画布。所有部件都要能单独变换，所以不用一整张图。
+     造型尽量贴近原来的 GIF：头身连成一块圆滚滚的豆形，粉耳朵是粗线条勾出来的，
+     四条短腿、卷尾巴，鼻头微微歪着。 */
   function markup() {
     return `<svg class="pr-svg" viewBox="0 0 240 190" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-  <ellipse class="pr-shadow" cx="120" cy="184" rx="62" ry="6.5" fill="#2D4623" fill-opacity=".18"/>
+  <ellipse class="pr-shadow" cx="120" cy="185" rx="64" ry="6.5" fill="#2D4623" fill-opacity=".16"/>
   <g class="pr-root">
     <g class="pr-slot-back"></g>
     <g class="pr-tail">
-      <path d="M203 80 C216 68 229 76 224 88 C220 98 208 96 208 86 C208 78 216 76 220 82" fill="none" stroke="${BODY_TAIL}" stroke-width="7" stroke-linecap="round"/>
+      <path d="M198 86 C206 72 218 62 228 68 C238 75 235 92 224 92 C216 92 213 83 221 79" fill="none" stroke="${BODY_TAIL}" stroke-width="5.5" stroke-linecap="round"/>
       <g class="pr-slot-tail"></g>
     </g>
-    <g class="pr-leg pr-leg-3"><rect x="146" y="144" width="19" height="44" rx="9.5" fill="${BODY}"/></g>
-    <g class="pr-leg pr-leg-4"><rect x="176" y="146" width="19" height="42" rx="9.5" fill="${BODY}"/></g>
-    <ellipse class="pr-body" cx="120" cy="110" rx="84" ry="55" fill="${BODY}"/>
+    <g class="pr-leg pr-leg-3"><rect x="144" y="140" width="24" height="46" rx="12" fill="${BODY}"/></g>
+    <g class="pr-leg pr-leg-4"><rect x="180" y="144" width="22" height="42" rx="11" fill="${BODY}"/></g>
+    <rect class="pr-udder" x="108" y="146" width="16" height="32" rx="8" fill="#F8A6A6"/>
+    <path class="pr-body" d="M106 54 C146 46 186 58 202 82 C214 100 212 130 196 148 C182 163 158 168 136 164 C122 162 110 156 102 148 Z" fill="${BODY}"/>
+    <ellipse cx="142" cy="150" rx="56" ry="14" fill="#F3B997" fill-opacity=".38"/>
     <g class="pr-slot-body"></g>
-    <g class="pr-leg pr-leg-1"><rect x="58" y="144" width="19" height="44" rx="9.5" fill="${BODY}"/></g>
-    <g class="pr-leg pr-leg-2"><rect x="88" y="146" width="18" height="42" rx="9" fill="${BODY}"/></g>
+    <g class="pr-leg pr-leg-1"><rect x="36" y="140" width="24" height="46" rx="12" fill="${BODY}"/></g>
+    <g class="pr-leg pr-leg-2"><rect x="74" y="144" width="22" height="42" rx="11" fill="${BODY}"/></g>
     <g class="pr-slot-neck"></g>
     <g class="pr-head">
       <g class="pr-ear pr-ear-back">
-        <path d="M84 74 C66 64 62 44 76 36 C88 29 98 40 96 54" fill="none" stroke="${PINK}" stroke-width="10" stroke-linecap="round"/>
+        <path d="M56 76 C38 68 34 46 50 39 C64 33 77 44 73 60" fill="none" stroke="${PINK}" stroke-width="9.5" stroke-linecap="round"/>
       </g>
-      <circle cx="80" cy="112" r="54" fill="${BODY}"/>
+      <path d="M22 112 C20 84 42 61 73 59 C102 57 125 74 126 102 C127 130 106 153 76 154 C48 155 26 138 22 112 Z" fill="${BODY}"/>
+      <ellipse cx="38" cy="128" rx="10" ry="6" fill="#FFA39A" fill-opacity=".42"/>
       <g class="pr-ear pr-ear-front">
-        <path d="M126 92 C120 72 136 64 146 76 C154 87 144 99 130 99" fill="none" stroke="${PINK}" stroke-width="10" stroke-linecap="round"/>
+        <path d="M104 86 C99 70 113 59 126 67 C137 75 134 92 120 95" fill="none" stroke="${PINK}" stroke-width="9.5" stroke-linecap="round"/>
       </g>
-      <g class="pr-eye pr-eye-1"><circle cx="58" cy="106" r="6.5" fill="${EYE}"/></g>
-      <g class="pr-eye pr-eye-2"><circle cx="90" cy="118" r="6.5" fill="${EYE}"/></g>
-      <g class="pr-snout">
-        <ellipse cx="66" cy="143" rx="26" ry="17.5" fill="${SNOUT}"/>
-        <ellipse cx="56" cy="141" rx="3.6" ry="5" fill="${NOSTRIL}"/>
-        <ellipse cx="76" cy="145" rx="3.6" ry="5" fill="${NOSTRIL}"/>
+      <g class="pr-eye pr-eye-1"><ellipse cx="58" cy="106" rx="6.2" ry="7.2" fill="${EYE}" transform="rotate(-8 58 106)"/></g>
+      <g class="pr-eye pr-eye-2"><ellipse cx="90" cy="118" rx="6.2" ry="7.2" fill="${EYE}" transform="rotate(-8 90 118)"/></g>
+      <g class="pr-snout" transform="rotate(-12 64 144)">
+        <ellipse cx="64" cy="144" rx="26" ry="17" fill="${SNOUT}"/>
+        <ellipse cx="55" cy="142" rx="3.8" ry="5.6" fill="${NOSTRIL}"/>
+        <ellipse cx="74" cy="146" rx="3.8" ry="5.6" fill="${NOSTRIL}"/>
       </g>
       <g class="pr-slot-face"></g>
       <g class="pr-slot-hat"></g>
@@ -240,7 +245,7 @@ const PigRig = (() => {
       },
     };
 
-    const LEG_PIVOT = [[67.5, 144], [97, 146], [155.5, 144], [185.5, 146]];
+    const LEG_PIVOT = [[48, 142], [85, 146], [156, 142], [191, 146]];
     const state = {
       mode: 'idle', speed: 0, dir: 1, t: 0, phase: 0,
       action: null, blink: 0, blinkIn: rand(2, 5), earTwitch: 0, earIn: rand(2, 6),
@@ -450,10 +455,10 @@ const PigRig = (() => {
       const f = (v) => (Number(v) || 0).toFixed(2);
       parts.root.setAttribute('transform',
         `translate(${px} ${py}) translate(0 ${f(p.ty)}) rotate(${f(p.rot)}) scale(${(p.sx || 1).toFixed(3)} ${(p.sy || 1).toFixed(3)}) translate(${-px} ${-py})`);
-      parts.head.setAttribute('transform', `translate(0 ${f(p.headY)}) rotate(${f(p.headRot)} 112 132)`);
-      parts.earB.setAttribute('transform', `rotate(${f(p.earB)} 74 64)`);
-      parts.earF.setAttribute('transform', `rotate(${f(p.earF)} 112 92)`);
-      parts.tail.setAttribute('transform', `rotate(${f(p.tail)} 202 82)`);
+      parts.head.setAttribute('transform', `translate(0 ${f(p.headY)}) rotate(${f(p.headRot)} 108 130)`);
+      parts.earB.setAttribute('transform', `rotate(${f(p.earB)} 58 66)`);
+      parts.earF.setAttribute('transform', `rotate(${f(p.earF)} 110 88)`);
+      parts.tail.setAttribute('transform', `rotate(${f(p.tail)} 200 86)`);
       const eye = clamp(p.eye == null ? 1 : p.eye, 0.04, 1);
       parts.eye1.setAttribute('transform', `translate(58 106) scale(1 ${eye.toFixed(2)}) translate(-58 -106)`);
       parts.eye2.setAttribute('transform', `translate(90 118) scale(1 ${eye.toFixed(2)}) translate(-90 -118)`);
