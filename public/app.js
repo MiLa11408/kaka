@@ -2,7 +2,9 @@
 
 /* ---------------- 环境 ---------------- */
 const NATIVE = false; /* 打包时由 sync-web 替换成 true */
-const BASE = NATIVE ? 'https://150.158.1.111/pig/' : '';
+/* 网页版部署在 /pig/ 子路径下，接口和图片都要带前缀；根路径打开（本地开发）时为 '/' */
+const BASE = NATIVE ? 'https://150.158.1.111/pig/'
+  : location.pathname.replace(/(?:index\.html)?$/, '').replace(/\/?$/, '/');
 const api = (p) => BASE + p;
 
 const $ = (id) => document.getElementById(id);
