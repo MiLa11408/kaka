@@ -5,7 +5,7 @@ const NATIVE = false; /* 打包时由 sync-web 替换成 true */
 /* 网页版部署在 /pig/ 子路径下，接口和图片都要带前缀；根路径打开（本地开发）时为 '/' */
 const BASE = NATIVE ? 'https://150.158.1.111/pig/'
   : location.pathname.replace(/(?:index\.html)?$/, '').replace(/\/?$/, '/');
-const api = (p) => BASE + p;
+const api = (p) => BASE + (p.charAt(0) === '/' ? p.slice(1) : p);
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -452,6 +452,8 @@ function setPigMode(mode) {
   if (pigS.mode === mode) return;
   pigS.mode = mode;
   pigRig.setMode(mode);
+  const m = pigRig.metrics();
+  pigS.ox = m.ox; pigS.oy = m.oy;
 }
 
 function pigTick(dt) {
@@ -926,7 +928,7 @@ function openWardrobe() {
       <button class="mini" data-act="look">东张西望</button>
       <button class="mini" data-act="shake">抖抖</button>
     </div>
-    <p class="note">测试期全部免费。装扮挂在猪的部件上，会跟着每个动作一起动；再点一次已穿上的可以脱下。${localOnly ? '<br>当前服务器还是旧版，试装只保存在这台手机上。' : ''}</p>
+    <p class="note">测试期全部免费。站立和走路时装扮会跟着猪一起动，趴睡和打滚时会自动收起；再点一次已穿上的可以脱下。${localOnly ? '<br>当前服务器还是旧版，试装只保存在这台手机上。' : ''}</p>
     ${groups}`);
   const prev = PigRig.create(bd.querySelector('#wd-preview'), { height: 128, auto: true });
   prev.setEquipped(eq);

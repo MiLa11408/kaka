@@ -42,15 +42,21 @@ header{display:flex;justify-content:space-between;align-items:center;z-index:4}
 .fr b{font-weight:600;font-family:var(--mono);font-size:11px;color:var(--pink-d)}
 .fr.off{opacity:.62}
 
-/* 猪（矢量骨架，动作由 pig.js 驱动） */
+/* 猪（原版 GIF 底图 + 装扮贴图，动作由 pig.js 驱动） */
 #pig{position:absolute;z-index:3;cursor:pointer;
   transform:translate(-50%,-100%) scaleX(var(--dir,1));
   will-change:left;pointer-events:auto}
-#pig svg{display:block;width:100%;height:100%;overflow:visible}
+.pig-rig{position:relative}
+.pig-rig .pg-stage{position:absolute;inset:0;transform-origin:50% 100%;will-change:transform}
+.pig-rig .pg-pig{position:absolute;inset:0;width:100%;height:100%;display:block;
+  pointer-events:none;user-select:none;-webkit-user-drag:none}
+.pig-rig .pg-layer{position:absolute;inset:0;pointer-events:none;transition:opacity .14s ease}
+.pig-rig .pg-layer.pg-hide{opacity:0}
+.pig-rig .pg-item{position:absolute;pointer-events:none;user-select:none;-webkit-user-drag:none;display:block}
 
 /* 衣柜 */
 .wd-preview{height:176px;display:flex;align-items:flex-end;justify-content:center;
-  margin:2px 0 10px;background:radial-gradient(circle at 50% 70%,#fff8ee,#ffe8d4);
+  margin:2px auto 10px;background:radial-gradient(circle at 50% 70%,#fff8ee,#ffe8d4);
   border-radius:18px;overflow:hidden}
 .wd-preview.small{height:150px;margin:10px 0 4px}
 .wd-acts{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}
